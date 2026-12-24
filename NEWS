@@ -1,11 +1,13 @@
 Version 0.5.0
 =============
-General
-		* Add resize-to-target-file-size option for JPEG/PNG (via jpegoptim / ImageMagick)
-        * Add target file size compression option for JPEG/PNG (Ameen Sha C)
-        * Add zero-byte padding option for strict file size limits
-        * Strictly preserve original image resolution during target-size compression
-        * Align target size units to decimal base-1000 standard
+General (Ameen Sha C)
+        * Add image format conversion: WebP, PNG, JPEG, AVIF, GIF and PDF
+        * Add option to combine multiple images into a single PDF
+        * Add resize to target file size for JPEG/PNG, keeping the original
+          resolution, via jpegoptim / pngquant / ImageMagick
+        * Add option to pad files up to the exact target size
+        * Use decimal (base-1000) KB/MB units, matching Nautilus
+        * Replace GtkComboBoxText with GtkDropDown in all dialogs
 
 Version 0.4.0
 =============

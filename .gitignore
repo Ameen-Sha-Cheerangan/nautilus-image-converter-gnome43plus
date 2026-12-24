@@ -31,3 +31,4 @@ po/*.gmo
 src/*.lo
 src/*.la
 src/.libs
+BUGS.md
