@@ -8,13 +8,13 @@ This repository is an enhanced fork of the original extension, featuring new imp
 
 Right-click one or more images and choose **Resize/convert image…**. A single window lets you:
 
-* **🗂️ Use profiles:** pick a ready-made profile — *Web* (WebP, fit in 1280×960), *Email*, *Social media*, *Thumbnail*, *Under 1 MB*, *Lossless PNG* — or tweak the settings and save them back to the profile, or as a new one. Profiles are stored in `~/.config/nautilus-image-converter/profiles.ini`.
-* **📏 Resize:** keep the original size, scale by a percentage, fit within a box (optionally never enlarging), or force an exact size.
-* **🔄 Convert & compress:** keep the format or convert to **JPEG, PNG, WebP, AVIF, GIF or PDF**, set the quality, strip metadata, and optionally cap the file size (JPEG and WebP).
+* **🗂️ Use profiles:** start with *Keep original*, which changes only what you ask for, pick another ready-made profile — *Web* (WebP, fit in 1280×960), *Email*, *Social media*, *Thumbnail*, *Under 1 MB*, *Lossless PNG* — or tweak the settings and save them back to the profile, or as a new one. Profiles are stored in `~/.config/nautilus-image-converter/profiles.ini`.
+* **📏 Resize:** keep the original size, scale by a percentage, fit within a box (optionally never enlarging), or get an exact size (the edges are trimmed, so the image is never stretched).
+* **🔄 Convert & compress:** keep the format or convert to **JPEG, PNG, WebP, AVIF, GIF or PDF**, set the quality, strip metadata, and optionally cap the file size (JPEG and WebP). Animations are kept between GIF and WebP.
 * **✂️ Crop & rotate visually:** drag a crop rectangle (free or locked to a ratio), rotate by 90°, flip, and straighten with a slider. Straightening automatically crops away the empty corners.
 * **👁️ Live preview:** see the actual result — dimensions, file size and the change compared with the original — before converting anything. Switch to *Actual size* to inspect compression artefacts.
-* **📄 Combine to PDF:** select several images and combine them into a single PDF (`image1_to_image3.pdf`).
-* **💾 Output:** write a new file with a suffix (e.g. `photo-web.webp`), or replace the original. When the format changes, the original is moved to the trash.
+* **📄 Combine to PDF:** select several images and combine them into a single PDF (`image1_to_image3.pdf`). All pages of a TIFF are included.
+* **💾 Output:** write a new file with a suffix (e.g. `photo-web.webp`), or replace the original. When the format changes, the original is moved to the trash. Other files are never overwritten: if a name is taken, the result is saved as `photo (1).webp`.
 
 With several images selected, you can browse through them in the preview; the crop and rotation apply to all of them (the crop is relative to each image's size).
 
@@ -51,6 +51,16 @@ Navigate to your project directory (`nautilus-image-converter`) where you built 
 cd nautilus-image-converter
 sudo ninja uninstall -C build
 ```
+
+## 🗃️ Classic Version
+
+Version 0.6.0 replaced the separate resize, rotate and convert dialogs with a single window. If you prefer the old dialogs (0.5.0), they are kept in the `classic` branch:
+
+```bash
+git clone -b classic https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git
+```
+
+Then build and install as above. Only one version can be installed at a time. The classic version no longer gets updates, and **it can overwrite existing files** that have the same name as a result.
 
 ## 🕰️ Older GNOME Versions (GNOME < 43)
 
@@ -97,5 +107,7 @@ You can support directly via any UPI app (GPay, PhonePe, Paytm) using the QR cod
 > * **Manual Scan:** Take a screenshot of the QR code above and upload it directly inside your UPI app (GPay, PhonePe, Paytm, etc.).
 
 ## 📜 Credits & Acknowledgments
+
+The unified "Resize/convert image" window was created by [Séverin Lemaignan](https://github.com/severin-lemaignan).
 
 This project is a fork of [Corey Berla's repository](https://gitlab.gnome.org/coreyberla/nautilus-image-converter), which ported the original extension created by **Jürg Billeter** ([GNOME Archive](https://gitlab.gnome.org/Archive/nautilus-image-converter)) to GTK4 and Meson.

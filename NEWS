@@ -1,3 +1,26 @@
+Version 0.6.0
+=============
+New window (Séverin Lemaignan)
+        * Replace the resize, rotate and convert dialogs with a single
+          "Resize/convert image" window
+        * Add editable profiles, such as Web, Email and Thumbnail
+        * Add a live preview showing the size of the result
+        * Add visual cropping, flipping and straightening
+        * Padding files to an exact size and target size for PNG are no
+          longer available
+
+General (Ameen Sha C)
+        * Never overwrite unrelated files: use a free name such as
+          "photo (1).webp" instead
+        * Never delete an original that cannot be moved to the trash
+        * Keep the animation between GIF and WebP, and all pages of a TIFF
+          when converting to TIFF or PDF
+        * Start with a "Keep original" profile that keeps the format, size
+          and metadata. If you already have saved profiles, choose "Restore
+          default profiles" to get it (this resets your own profiles)
+        * The previous dialogs remain available, without updates, in the
+          "classic" branch
+
 Version 0.5.0
 =============
 General (Ameen Sha C)
