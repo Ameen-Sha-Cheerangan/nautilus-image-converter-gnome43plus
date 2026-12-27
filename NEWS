@@ -1,3 +1,20 @@
+Version 0.5.1
+=============
+General (Ameen Sha C)
+        * Never overwrite unrelated files: use a free name such as
+          "photo (1).webp" instead
+        * Move originals to the trash instead of deleting them, and keep them
+          if that is not possible
+        * Report results that could not be saved
+        * Rotate phone photos correctly
+        * Keep animations intact when resizing, rotating or converting between
+          GIF and WebP, and create a single file for other formats
+        * Use a white background for transparent images converted to JPEG or PDF
+        * Keep JPEG images within the target file size
+        * Combine images into a PDF in the order of the selection
+        * Add a Cancel button, and never leave the progress window stuck
+        * Show translations in the dialogs' messages
+
 Version 0.5.0
 =============
 General (Ameen Sha C)

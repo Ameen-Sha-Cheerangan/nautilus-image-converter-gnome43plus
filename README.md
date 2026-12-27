@@ -1,8 +1,6 @@
 # Nautilus Image Converter (Classic)
 
-> **This is the Classic version (0.5.0), with separate dialogs. It no longer gets updates.** Most people should use the [main version](https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus), which has a single window with live preview and cropping.
->
-> Be careful: Classic can overwrite existing files that have the same name as a result.
+> **This is the Classic version, with a small, separate dialog for each task.** There is also a [main version](https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus), which combines everything in one window and adds live preview, cropping and profiles. We recommend that one for most people.
 
 The **Nautilus-Image-Converter** extension allows you to resize, rotate, and convert images between formats directly from the right-click context menu in the Nautilus (GNOME Files) file manager.
 
@@ -10,9 +8,10 @@ This repository is an enhanced fork of the original extension, featuring new imp
 
 ## ✨ New in this Fork
 
-* **🔄 Convert Image Format:** Convert images between **WebP, PNG, JPEG, AVIF, GIF, and PDF** formats with a single right-click. Optionally append a suffix to the new filename or delete the original after conversion.
+* **🔄 Convert Image Format:** Convert images between **WebP, PNG, JPEG, AVIF, GIF, and PDF** formats with a single right-click. Optionally append a suffix to the new filename or move the original to the trash after conversion. Animations are kept between GIF and WebP, and all pages of a TIFF are kept in a PDF.
 * **📄 Combine to PDF:** Easily select multiple images and combine them into a single, smartly-named PDF document (`image1_to_image3.pdf`).
 * **📦 Target File Size Compression/Upscaling:** Adjust images to match a specific target file size (e.g., 500KB, 2MB). Compresses larger files down by adjusting quality only (resolution is never downscaled), and optionally pads smaller files up with dummy bytes to hit the exact target — perfect for web uploads, email attachments, or portals with strict size limits. Uses `jpegoptim` for JPEG and `pngquant` for PNG when available, with ImageMagick as a fallback.
+* **🛡️ Safe Saving:** Other files are never overwritten: if a name is taken, the result is saved as `photo (1).webp`.
 * **📏 SI-Aligned Size Units:** Target size units use decimal base-1000 (KB/MB), matching GNOME/Nautilus file size display conventions.
 * **🎨 Modern GTK4 Widgets:** All dropdowns upgraded from legacy `GtkComboBoxText` to native `GtkDropDown`, fixing focus-stealing issues and aligning with modern GTK4 design.
 
