@@ -241,13 +241,15 @@ ic_profiles_defaults (void)
 {
 	GPtrArray *arr = g_ptr_array_new_with_free_func ((GDestroyNotify) ic_profile_free);
 
+	/* The first profile is the one a new user starts with: it must not change
+	 * anything that was not asked for, so that rotating a photo only rotates it. */
+	add_default (arr, _("Keep original"), IC_FORMAT_KEEP, IC_RESIZE_NONE, 1920, 1080, 90,    0, FALSE, "-edited");
 	add_default (arr, _("Web"),           IC_FORMAT_WEBP, IC_RESIZE_FIT,  1280,  960, 80,    0, TRUE,  "-web");
 	add_default (arr, _("Email"),         IC_FORMAT_JPEG, IC_RESIZE_FIT,  1024,  768, 75,    0, TRUE,  "-email");
 	add_default (arr, _("Social media"),  IC_FORMAT_JPEG, IC_RESIZE_FIT,  2048, 2048, 85,    0, TRUE,  "-social");
 	add_default (arr, _("Thumbnail"),     IC_FORMAT_JPEG, IC_RESIZE_FIT,   320,  320, 80,    0, TRUE,  "-thumb");
 	add_default (arr, _("Under 1 MB"),    IC_FORMAT_JPEG, IC_RESIZE_NONE, 1920, 1080, 90, 1000, FALSE, "-1mb");
 	add_default (arr, _("Lossless PNG"),  IC_FORMAT_PNG,  IC_RESIZE_NONE, 1920, 1080, 90,    0, FALSE, "");
-	add_default (arr, _("Custom"),        IC_FORMAT_KEEP, IC_RESIZE_SCALE,1920, 1080, 90,    0, FALSE, "-resized");
 
 	return arr;
 }
