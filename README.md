@@ -33,6 +33,35 @@ We recommend **Main** for most people: you see the result and its file size befo
 
 **Classic** is a good choice if you like quick, simple dialogs. It can also pad a file up to an exact size and reduce PNG images towards a target file size.
 
+<details>
+<summary><b>See what Classic offers (features and screenshots)</b></summary>
+
+<br/>
+
+Classic adds three entries to the right-click menu, each with its own small dialog:
+
+* **📏 Resize Images:** pick a common size, scale by a percentage, or set a width and height in pixels.
+* **📦 Target file size** (in the resize dialog): reduce a JPEG or PNG towards a size such as 500 KB by lowering its quality, not its resolution. Smaller files can be padded up to the exact size, for upload forms with strict limits.
+* **🔄 Rotate Images:** rotate by 90°, 180° or any custom angle.
+* **🗂️ Convert Format:** convert between JPEG, PNG, WebP, AVIF, GIF and PDF, or combine several images into one PDF. Animations are kept between GIF and WebP.
+* **💾 Output:** save a new file with a suffix, or resize and rotate in place. When converting, you can move the original to the trash. Other files are never overwritten.
+
+**Right-click menu**
+
+<img src="images/SS3.png" alt="Right-click menu with the Resize Images, Rotate Images and Convert Format entries" width="250">
+
+**Resize**
+
+<img src="images/SS1.png" alt="Classic resize dialog, with the target file size option" width="500">
+
+**Rotate**
+
+<img src="images/SS2.png" alt="Classic rotate dialog" width="500">
+
+To install it, follow the [Classic version](#classic-version) steps below. The code is in the [`classic` branch](https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus/tree/classic).
+
+</details>
+
 Only one version can be installed at a time. Installing one replaces the other, so you can switch whenever you like.
 
 ## 📥 Installation
