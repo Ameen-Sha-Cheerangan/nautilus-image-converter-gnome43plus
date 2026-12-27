@@ -1,4 +1,8 @@
-# Nautilus Image Converter (Enhanced)
+# Nautilus Image Converter (Classic)
+
+> **This is the Classic version (0.5.0), with separate dialogs. It no longer gets updates.** Most people should use the [main version](https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus), which has a single window with live preview and cropping.
+>
+> Be careful: Classic can overwrite existing files that have the same name as a result.
 
 The **Nautilus-Image-Converter** extension allows you to resize, rotate, and convert images between formats directly from the right-click context menu in the Nautilus (GNOME Files) file manager.
 
@@ -35,8 +39,8 @@ To build and install the extension from source, run the following commands:
 sudo apt install libgtk-4-dev libnautilus-extension4 libnautilus-extension-dev gettext jpegoptim meson ninja-build imagemagick pngquant
 
 # 2. Clone this repository
-git clone https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git
-cd nautilus-image-converter-gnome43plus
+git clone -b classic https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git nautilus-image-converter-classic
+cd nautilus-image-converter-classic
 
 # 3. Build the project
 meson build
@@ -53,10 +57,10 @@ nautilus -q
 
 ## 🗑️ Uninstallation
 
-Navigate to your project directory (`nautilus-image-converter`) where you built the project:
+Go to the `nautilus-image-converter-classic` folder where you built the project:
 
 ```bash
-cd nautilus-image-converter
+cd nautilus-image-converter-classic
 sudo ninja uninstall -C build
 ```
 
