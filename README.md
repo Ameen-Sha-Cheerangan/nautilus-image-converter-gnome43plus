@@ -24,12 +24,14 @@ With several images selected, you can browse through them in the preview; the cr
 
 ## 🔀 Which version should I install?
 
-| Version | What you get | Updates |
-|---|---|---|
-| **Main (0.6.0), recommended** | One window for everything, with live preview, cropping and profiles | Yes |
-| **Classic (0.5.0)** | The original separate dialogs for resizing, rotating and converting | No |
+| Version | What you get |
+|---|---|
+| **Main (0.6.0)**, recommended | Everything in one window, plus live preview, cropping and profiles |
+| **Classic (0.5.1)** | A small, separate dialog for each task: resize, rotate, convert |
 
-Choose Classic only if you prefer the old dialogs or need one of its two extra options: padding a file up to an exact size, and a target file size for PNG. Be careful with it: **Classic can overwrite existing files** that have the same name as a result.
+We recommend **Main** for most people: you see the result and its file size before you save, and can resize, crop, rotate and convert in one go.
+
+**Classic** is a good choice if you like quick, simple dialogs. It can also pad a file up to an exact size and reduce PNG images towards a target file size.
 
 Only one version can be installed at a time. Installing one replaces the other, so you can switch whenever you like.
 

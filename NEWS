@@ -18,8 +18,7 @@ General (Ameen Sha C)
         * Start with a "Keep original" profile that keeps the format, size
           and metadata. If you already have saved profiles, choose "Restore
           default profiles" to get it (this resets your own profiles)
-        * The previous dialogs remain available, without updates, in the
-          "classic" branch
+        * The previous dialogs remain available in the "classic" branch
 
 Version 0.5.0
 =============
