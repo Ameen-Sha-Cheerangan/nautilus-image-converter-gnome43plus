@@ -18,9 +18,24 @@ Right-click one or more images and choose **Resize/convert image…**. A single 
 
 With several images selected, you can browse through them in the preview; the crop and rotation apply to all of them (the crop is relative to each image's size).
 
-<img src="images/cropresize.png" alt="Crop and rotate view, with the resize and format settings" width="49%"> <img src="images/preview.png" alt="Preview of the result, showing its size compared with the original" width="49%">
+<img src="images/cropresize.png" alt="Crop and rotate view, with the resize and format settings" width="100%">
+
+<img src="images/preview.png" alt="Preview of the result, showing its size compared with the original" width="100%">
+
+## 🔀 Which version should I install?
+
+| Version | What you get | Updates |
+|---|---|---|
+| **Main (0.6.0), recommended** | One window for everything, with live preview, cropping and profiles | Yes |
+| **Classic (0.5.0)** | The original separate dialogs for resizing, rotating and converting | No |
+
+Choose Classic only if you prefer the old dialogs or need one of its two extra options: padding a file up to an exact size, and a target file size for PNG. Be careful with it: **Classic can overwrite existing files** that have the same name as a result.
+
+Only one version can be installed at a time. Installing one replaces the other, so you can switch whenever you like.
 
 ## 📥 Installation
+
+### Main version (recommended)
 
 To build and install the extension from source, run the following commands:
 
@@ -45,24 +60,28 @@ sudo ninja install -C build
 nautilus -q
 ```
 
+### Classic version
+
+Install the dependencies from step 1 above, plus the tools Classic uses for target file sizes, then:
+
+```bash
+sudo apt install jpegoptim pngquant
+git clone -b classic https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git nautilus-image-converter-classic
+cd nautilus-image-converter-classic
+meson build
+ninja -C build
+sudo ninja install -C build
+nautilus -q
+```
+
 ## 🗑️ Uninstallation
 
-Navigate to your project directory (`nautilus-image-converter`) where you built the project:
+Go to the folder where you built the project (`nautilus-image-converter-classic` for the Classic version):
 
 ```bash
-cd nautilus-image-converter
+cd nautilus-image-converter-gnome43plus
 sudo ninja uninstall -C build
 ```
-
-## 🗃️ Classic Version
-
-Version 0.6.0 replaced the separate resize, rotate and convert dialogs with a single window. If you prefer the old dialogs (0.5.0), they are kept in the `classic` branch:
-
-```bash
-git clone -b classic https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git
-```
-
-Then build and install as above. Only one version can be installed at a time. The classic version no longer gets updates, and **it can overwrite existing files** that have the same name as a result.
 
 ## 🕰️ Older GNOME Versions (GNOME < 43)
 
