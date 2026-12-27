@@ -1,8 +1,11 @@
 [encoding: UTF-8]
 # List of source files which contain translatable strings.
+[type: gettext/glade]data/nautilus-image-format-change.ui
 [type: gettext/glade]data/nautilus-image-resize.ui
 [type: gettext/glade]data/nautilus-image-rotate.ui
 
+src/image-job.c
 src/nautilus-image-converter.c
+src/nautilus-image-format-changer.c
 src/nautilus-image-resizer.c
 src/nautilus-image-rotator.c

@@ -25,10 +25,11 @@
 
 
 #include "nautilus-image-rotator.h"
+#include "image-job.h"
 
 #include <string.h>
 
-#include <glib/gi18n.h>
+#include <glib/gi18n-lib.h>
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 
@@ -41,9 +42,6 @@ struct _NautilusImageRotatorPrivate {
 	
 	gchar *suffix;
 	
-	int images_rotated;
-	int images_total;
-	
 	gchar *angle;
 
 	GtkDialog *rotate_dialog;
@@ -54,10 +52,6 @@ struct _NautilusImageRotatorPrivate {
 	GtkCheckButton *append_radiobutton;
 	GtkEntry *name_entry;
 	GtkCheckButton *inplace_radiobutton;
-
-	GtkWidget *progress_dialog;
-	GtkWidget *progress_bar;
-	GtkWidget *progress_label;
 };
 
 #define NAUTILUS_IMAGE_ROTATOR_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE ((o), NAUTILUS_TYPE_IMAGE_ROTATOR, NautilusImageRotatorPrivate))
@@ -80,7 +74,9 @@ nautilus_image_rotator_finalize(GObject *object)
 	NautilusImageRotator *dialog = NAUTILUS_IMAGE_ROTATOR (object);
 	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (dialog);
 	
+	nautilus_file_info_list_free (priv->files);
 	g_free (priv->suffix);
+	g_free (priv->angle);
 		
 	G_OBJECT_CLASS(nautilus_image_rotator_parent_class)->finalize(object);
 }
@@ -96,8 +92,7 @@ nautilus_image_rotator_set_property (GObject      *object,
 
 	switch (property_id) {
 	case PROP_FILES:
-		priv->files = g_value_get_pointer (value);
-		priv->images_total = g_list_length (priv->files);
+		priv->files = nautilus_file_info_list_copy (g_value_get_pointer (value));
 		break;
 	default:
 		/* We don't have any other property... */
@@ -146,167 +141,41 @@ nautilus_image_rotator_class_init(NautilusImageRotatorClass *klass)
 	files_param_spec);
 }
 
-static void run_op (NautilusImageRotator *rotator);
-
-static GFile *
-nautilus_image_rotator_transform_filename (NautilusImageRotator *rotator, GFile *orig_file)
+static char *
+output_name (gpointer owner, const char *basename)
 {
-	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (rotator);
+	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (owner);
+	g_autofree char *stem = image_job_strip_extension (basename);
 
-	GFile *parent_file, *new_file;
-	char *basename, *extension, *new_basename;
-	
-	g_return_val_if_fail (G_IS_FILE (orig_file), NULL);
-
-	parent_file = g_file_get_parent (orig_file);
-
-	basename = g_strdup (g_file_get_basename (orig_file));
-	
-	extension = g_strdup (strrchr (basename, '.'));
-	if (extension != NULL)
-		basename[strlen (basename) - strlen (extension)] = '\0';
-		
-	new_basename = g_strdup_printf ("%s%s%s", basename,
-		priv->suffix == NULL ? ".tmp" : priv->suffix,
-		extension == NULL ? "" : extension);
-	g_free (basename);
-	g_free (extension);
-
-	new_file = g_file_get_child (parent_file, new_basename);
-
-	g_object_unref (parent_file);
-	g_free (new_basename);
-
-	return new_file;
+	return g_strdup_printf ("%s%s%s", stem, priv->suffix, basename + strlen (stem));
 }
 
-static void
-retry_dialog_cb (GtkDialog *dialog,
-                 gint       response_id,
-                 gpointer   user_data)
+static GPtrArray *
+build_command (gpointer owner, GPtrArray *inputs, const char *out, GError **error)
 {
-	NautilusImageRotator *rotator = NAUTILUS_IMAGE_ROTATOR (user_data);
-	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (rotator);
+	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (owner);
+	GPtrArray *command = image_job_new_command (image_job_convert_program ());
 
-	gtk_window_destroy (GTK_WINDOW (dialog));
-	if (response_id == GTK_RESPONSE_CANCEL) {
-		gtk_window_destroy (GTK_WINDOW (priv->progress_dialog));
-		return;
-	} else if (response_id == 1) {
-		priv->images_rotated++;
-		priv->files = priv->files->next;
-	}
-
-	if (priv->files != NULL) {
-		/* process next image */
-		run_op (rotator);
-	} else {
-		/* cancel/terminate operation */
-		gtk_window_destroy (GTK_WINDOW (priv->progress_dialog));
-	}
+	image_job_add_input (command, g_ptr_array_index (inputs, 0), out);
+	/* Phones store "turn this photo by 90 degrees" next to the image. Apply
+	 * that first, so that the photo is rotated from how it is displayed. */
+	image_job_add (command, "-auto-orient");
+	image_job_add (command, "-rotate");
+	image_job_add (command, priv->angle);
+	/* animations store the size of the canvas: adapt it to the rotated frames */
+	image_job_add (command, "+repage");
+	image_job_add_output (command, out);
+	return command;
 }
 
-static void
-op_finished (GPid pid, gint status, gpointer data)
-{
-	NautilusImageRotator *rotator = NAUTILUS_IMAGE_ROTATOR (data);
-	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (rotator);
-	
-	NautilusFileInfo *file = NAUTILUS_FILE_INFO (priv->files->data);
-	
-	if (status != 0) {
-		/* rotating failed */
-		char *name = nautilus_file_info_get_name (file);
-		GtkWidget *msg_dialog = gtk_message_dialog_new (GTK_WINDOW (priv->progress_dialog),
-			GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_ERROR,
-			GTK_BUTTONS_NONE,
-			"'%s' cannot be rotated. Check whether you have permission to write to this folder.",
-			name);
-		g_free (name);
-		
-		gtk_dialog_add_button (GTK_DIALOG (msg_dialog), _("_Skip"), 1);
-		gtk_dialog_add_button (GTK_DIALOG (msg_dialog), _("_Cancel"), GTK_RESPONSE_CANCEL);
-		gtk_dialog_add_button (GTK_DIALOG (msg_dialog), _("_Retry"), 0);
-		gtk_dialog_set_default_response (GTK_DIALOG (msg_dialog), 0);
-		
-		g_signal_connect (msg_dialog, "response", G_CALLBACK (retry_dialog_cb), data);
-		gtk_widget_show (msg_dialog);
-		return;
-	} else if (priv->suffix == NULL) {
-		/* rotate image in place */
-		GFile *orig_location = nautilus_file_info_get_location (file);
-		GFile *new_location = nautilus_image_rotator_transform_filename (rotator, orig_location);
-		g_file_move (new_location, orig_location, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
-		g_object_unref (orig_location);
-		g_object_unref (new_location);
-	}
-
-	priv->images_rotated++;
-	priv->files = priv->files->next;
-	
-	if (priv->files != NULL) {
-		/* process next image */
-		run_op (rotator);
-	} else {
-		/* cancel/terminate operation */
-		gtk_window_destroy (GTK_WINDOW (priv->progress_dialog));
-	}
-}
-
-static void
-run_op (NautilusImageRotator *rotator)
-{
-	NautilusImageRotatorPrivate *priv = nautilus_image_rotator_get_instance_private (rotator);
-	
-	g_return_if_fail (priv->files != NULL);
-	
-	NautilusFileInfo *file = NAUTILUS_FILE_INFO (priv->files->data);
-
-	GFile *orig_location = nautilus_file_info_get_location (file);
-	char *filename = g_file_get_path (orig_location);
-	GFile *new_location = nautilus_image_rotator_transform_filename (rotator, orig_location);
-	char *new_filename = g_file_get_path (new_location);
-	g_object_unref (orig_location);
-	g_object_unref (new_location);
-
-	/* FIXME: check whether new_uri already exists and provide "Replace _All", "_Skip", and "_Replace" options */
-	
-	gchar *argv[8];
-	argv[0] = "/usr/bin/convert";
-	argv[1] = filename;
-	argv[2] = "-rotate";
-	argv[3] = priv->angle;
-	argv[4] = "-orient";
-	argv[5] = "TopLeft";
-	argv[6] = new_filename;
-	argv[7] = NULL;
-	
-	pid_t pid;
-
-	if (!g_spawn_async (NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, NULL)) {
-		// FIXME: error handling
-		return;
-	}
-	
-	g_free (filename);
-	g_free (new_filename);
-	
-	g_child_watch_add (pid, op_finished, rotator);
-	
-	char *tmp;
-
-	gtk_progress_bar_set_fraction (GTK_PROGRESS_BAR (priv->progress_bar), (double) (priv->images_rotated + 1) / priv->images_total);
-	tmp = g_strdup_printf (_("Rotating image: %d of %d"), priv->images_rotated + 1, priv->images_total);
-	gtk_progress_bar_set_text (GTK_PROGRESS_BAR (priv->progress_bar), tmp);
-	g_free (tmp);
-	
-	char *name = nautilus_file_info_get_name (file);
-	tmp = g_strdup_printf (_("<i>Rotating \"%s\"</i>"), name);
-	g_free (name);
-	gtk_label_set_markup (GTK_LABEL (priv->progress_label), tmp);
-	g_free (tmp);
-	
-}
+static const ImageJobType rotate_job = {
+	.title = N_("Rotating…"),
+	.progress_format = N_("Rotating image: %d of %d"),
+	.label_format = N_("<i>Rotating \"%s\"</i>"),
+	.error_format = N_("'%s' cannot be rotated. Check whether you have permission to write to this folder."),
+	.output_name = output_name,
+	.command = build_command,
+};
 
 static void
 nautilus_image_rotator_response_cb (GtkDialog *dialog, gint response_id, gpointer user_data)
@@ -347,11 +216,13 @@ nautilus_image_rotator_response_cb (GtkDialog *dialog, gint response_id, gpointe
 			g_assert_not_reached ();
 		}
 		
-		gtk_widget_show (priv->progress_dialog);
-		run_op (rotator);
+		image_job_start (&rotate_job, priv->files,
+		                 priv->suffix == NULL ? IMAGE_JOB_REPLACE : IMAGE_JOB_NEW_FILE,
+		                 NULL, g_object_ref (G_OBJECT (rotator)));
 	}
 
 	gtk_window_destroy (GTK_WINDOW (dialog));
+	g_object_unref (rotator);
 }
 
 static void
@@ -363,7 +234,6 @@ nautilus_image_rotator_init(NautilusImageRotator *rotator)
 	gchar      *path;
 	guint       result;
 	GError     *err = NULL;
-	GtkWidget *progress_box;
 
 	/* Let's create our gtkbuilder and load the xml file */
 	ui = gtk_builder_new ();
@@ -408,19 +278,11 @@ nautilus_image_rotator_init(NautilusImageRotator *rotator)
 	                        priv->name_entry, "sensitive",
 	                        G_BINDING_SYNC_CREATE);
 
-	priv->progress_dialog = gtk_window_new ();
-	gtk_window_set_title (GTK_WINDOW (priv->progress_dialog), _("Rotating…"));
-	progress_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
-	gtk_window_set_child (GTK_WINDOW (priv->progress_dialog), progress_box);
-	priv->progress_label = gtk_label_new ("");
-	priv->progress_bar = gtk_progress_bar_new ();
-	gtk_box_append (GTK_BOX (progress_box), priv->progress_bar);
-	gtk_box_append (GTK_BOX (progress_box), priv->progress_label);
-
 	/* Connect the signal */
 	g_signal_connect (G_OBJECT (priv->rotate_dialog), "response",
 			  (GCallback) nautilus_image_rotator_response_cb,
 			  rotator);
+	g_object_unref (ui);
 }
 
 NautilusImageRotator *

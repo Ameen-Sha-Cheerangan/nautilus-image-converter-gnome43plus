@@ -137,7 +137,7 @@
                     <child>
                       <object class="GtkCheckButton" id="delete_orig_radiobutton">
                         <property name="valign">center</property>
-                        <property name="label" translatable="1">Delete original file after conversion</property>
+                        <property name="label" translatable="1">Move original file to the trash after conversion</property>
                         <property name="use_underline">1</property>
                         <property name="group">append_radiobutton</property>
                       </object>

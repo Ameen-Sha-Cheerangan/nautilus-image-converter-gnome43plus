@@ -1,5 +1,7 @@
 libnautilus_image_converter_sources = [
   'image-converter.c',
+  'image-job.c',
+  'image-job.h',
   'nautilus-image-converter.c',
   'nautilus-image-converter.h',
   'nautilus-image-resizer.c',

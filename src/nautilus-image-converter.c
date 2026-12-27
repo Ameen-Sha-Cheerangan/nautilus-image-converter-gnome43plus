@@ -76,31 +76,43 @@ image_converter_filter_images (GList *files)
 			images = g_list_prepend (images, file->data);
 	}
 	
-	return images;
+	return g_list_reverse (images); /* keep the selection order */
+}
+
+static void
+free_file_list (gpointer data, GClosure *closure)
+{
+	nautilus_file_info_list_free (data);
 }
 
 static void
 image_resize_callback (NautilusMenuItem *item,
 			GList *files)
 {
-	NautilusImageResizer *resizer = nautilus_image_resizer_new (image_converter_filter_images (files));
+	GList *images = image_converter_filter_images (files);
+	NautilusImageResizer *resizer = nautilus_image_resizer_new (images);
 	nautilus_image_resizer_show_dialog (resizer);
+	g_list_free (images);
 }
 
 static void
 image_rotate_callback (NautilusMenuItem *item,
 			GList *files)
 {
-	NautilusImageRotator *rotator = nautilus_image_rotator_new (image_converter_filter_images (files));
+	GList *images = image_converter_filter_images (files);
+	NautilusImageRotator *rotator = nautilus_image_rotator_new (images);
 	nautilus_image_rotator_show_dialog (rotator);
+	g_list_free (images);
 }
 
 static void
 image_format_changer_callback (NautilusMenuItem *item,
 			       GList *files)
 {
-	NautilusImageFormatChanger *changer = nautilus_image_format_changer_new (image_converter_filter_images (files));
+	GList *images = image_converter_filter_images (files);
+	NautilusImageFormatChanger *changer = nautilus_image_format_changer_new (images);
 	nautilus_image_format_changer_show_dialog (changer);
+	g_list_free (images);
 }
 
 GList *
@@ -117,9 +129,10 @@ nautilus_image_converter_get_file_items (NautilusMenuProvider *provider,
 				        _("_Resize Images..."),
 				        _("Resize each selected image"),
 				       "stock_position-size");
-			g_signal_connect (item, "activate",
-					  G_CALLBACK (image_resize_callback),
-					  nautilus_file_info_list_copy (files));
+			g_signal_connect_data (item, "activate",
+					       G_CALLBACK (image_resize_callback),
+					       nautilus_file_info_list_copy (files),
+					       free_file_list, 0);
 					
 			items = g_list_prepend (items, item);
 
@@ -127,9 +140,10 @@ nautilus_image_converter_get_file_items (NautilusMenuProvider *provider,
 				        _("Ro_tate Images..."),
 				        _("Rotate each selected image"),
 				       "stock_rotate");
-			g_signal_connect (item, "activate",
-					  G_CALLBACK (image_rotate_callback),
-					  nautilus_file_info_list_copy (files));
+			g_signal_connect_data (item, "activate",
+					       G_CALLBACK (image_rotate_callback),
+					       nautilus_file_info_list_copy (files),
+					       free_file_list, 0);
 
 			items = g_list_prepend (items, item);
 
@@ -137,9 +151,10 @@ nautilus_image_converter_get_file_items (NautilusMenuProvider *provider,
 				        _("Convert _Format..."),
 				        _("Convert format of each selected image"),
 				       "image-x-generic");
-			g_signal_connect (item, "activate",
-					  G_CALLBACK (image_format_changer_callback),
-					  nautilus_file_info_list_copy (files));
+			g_signal_connect_data (item, "activate",
+					       G_CALLBACK (image_format_changer_callback),
+					       nautilus_file_info_list_copy (files),
+					       free_file_list, 0);
 
 			items = g_list_prepend (items, item);
 			

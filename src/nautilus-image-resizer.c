@@ -24,11 +24,12 @@
 #include <config.h> /* for GETTEXT_PACKAGE */
 
 #include "nautilus-image-resizer.h"
+#include "image-job.h"
 
 #include <string.h>
 #include <math.h>
 
-#include <glib/gi18n.h>
+#include <glib/gi18n-lib.h>
 #include <glib/gstdio.h>
 #include <gio/gio.h>
 #include <gtk/gtk.h>
@@ -42,9 +43,6 @@ struct _NautilusImageResizerPrivate
 	GList *files;
 
 	gchar *suffix;
-
-	int images_resized;
-	int images_total;
 
 	gchar *size;
 
@@ -60,10 +58,6 @@ struct _NautilusImageResizerPrivate
 	GtkEntry *name_entry;
 	GtkCheckButton *inplace_radiobutton;
 
-	GtkWidget *progress_dialog;
-	GtkWidget *progress_bar;
-	GtkWidget *progress_label;
-
 	GtkCheckButton *target_size_radiobutton;
 	GtkSpinButton *target_size_spinbutton;
 	GtkDropDown *target_size_unit_combobox;
@@ -72,13 +66,6 @@ struct _NautilusImageResizerPrivate
 	gint target_size_kb;
 	gboolean use_target_size;
 	gboolean pad_target_size;
-
-	/* Scratch path that the (possibly multi-write) target-size tool writes
-	 * to. We only ever rename FROM this scratch path ONTO the path Nautilus
-	 * is actually watching, once, after the external process has fully
-	 * exited — so Nautilus's file monitor only ever sees a single clean
-	 * write/rename on the visible path, same as the plain -resize path. */
-	gchar *scratch_filename;
 };
 
 #define NAUTILUS_IMAGE_RESIZER_GET_PRIVATE(o) (G_TYPE_INSTANCE_GET_PRIVATE((o), NAUTILUS_TYPE_IMAGE_RESIZER, NautilusImageResizerPrivate))
@@ -103,8 +90,9 @@ nautilus_image_resizer_finalize(GObject *object)
 	NautilusImageResizer *dialog = NAUTILUS_IMAGE_RESIZER(object);
 	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(dialog);
 
+	nautilus_file_info_list_free(priv->files);
 	g_free(priv->suffix);
-	g_free(priv->scratch_filename);
+	g_free(priv->size);
 
 	G_OBJECT_CLASS(nautilus_image_resizer_parent_class)->finalize(object);
 }
@@ -121,8 +109,7 @@ nautilus_image_resizer_set_property(GObject *object,
 	switch (property_id)
 	{
 	case PROP_FILES:
-		priv->files = g_value_get_pointer(value);
-		priv->images_total = g_list_length(priv->files);
+		priv->files = nautilus_file_info_list_copy(g_value_get_pointer(value));
 		break;
 	default:
 		/* We don't have any other property... */
@@ -172,103 +159,13 @@ nautilus_image_resizer_class_init(NautilusImageResizerClass *klass)
 									files_param_spec);
 }
 
-static void run_op(NautilusImageResizer *resizer);
-
-static GFile *
-nautilus_image_resizer_transform_filename(NautilusImageResizer *resizer, GFile *orig_file)
+static char *
+output_name(gpointer owner, const char *basename)
 {
-	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(resizer);
+	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(owner);
+	g_autofree char *stem = image_job_strip_extension(basename);
 
-	GFile *parent_file, *new_file;
-	char *basename, *extension, *new_basename;
-
-	g_return_val_if_fail(G_IS_FILE(orig_file), NULL);
-
-	parent_file = g_file_get_parent(orig_file);
-
-	basename = g_strdup(g_file_get_basename(orig_file));
-
-	extension = g_strdup(strrchr(basename, '.'));
-	if (extension != NULL)
-		basename[strlen(basename) - strlen(extension)] = '\0';
-
-	new_basename = g_strdup_printf("%s%s%s", basename,
-								   priv->suffix == NULL ? ".tmp" : priv->suffix,
-								   extension == NULL ? "" : extension);
-	g_free(basename);
-	g_free(extension);
-
-	new_file = g_file_get_child(parent_file, new_basename);
-
-	g_object_unref(parent_file);
-	g_free(new_basename);
-
-	return new_file;
-}
-
-/* Build a private scratch path next to `path`, preserving its extension
- * (tools like `convert`/`jpegoptim` may infer format from the extension).
- * e.g. "/dir/photo.tmp.jpg" -> "/dir/photo.tmp.scratch.jpg" */
-static gchar *
-build_scratch_filename(const gchar *path)
-{
-	gchar *dir = g_path_get_dirname(path);
-	gchar *base = g_path_get_basename(path);
-	gchar *dot = strrchr(base, '.');
-	gchar *new_base;
-	gchar *result;
-
-	if (dot != NULL)
-	{
-		gchar *prefix = g_strndup(base, dot - base);
-		new_base = g_strdup_printf("%s.scratch%s", prefix, dot);
-		g_free(prefix);
-	}
-	else
-	{
-		new_base = g_strdup_printf("%s.scratch", base);
-	}
-
-	result = g_build_filename(dir, new_base, NULL);
-
-	g_free(dir);
-	g_free(base);
-	g_free(new_base);
-
-	return result;
-}
-
-static void
-retry_dialog_cb(GtkDialog *dialog,
-				gint response_id,
-				gpointer user_data)
-{
-	NautilusImageResizer *resizer = NAUTILUS_IMAGE_RESIZER(user_data);
-	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(resizer);
-
-	gtk_window_destroy(GTK_WINDOW(dialog));
-
-	if (response_id == GTK_RESPONSE_CANCEL)
-	{
-		gtk_window_destroy(GTK_WINDOW(priv->progress_dialog));
-		return;
-	}
-	else if (response_id == 1)
-	{
-		priv->images_resized++;
-		priv->files = priv->files->next;
-	}
-
-	if (priv->files != NULL)
-	{
-		/* process next image */
-		run_op(resizer);
-	}
-	else
-	{
-		/* cancel/terminate operation */
-		gtk_window_destroy(GTK_WINDOW(priv->progress_dialog));
-	}
+	return g_strdup_printf("%s%s%s", stem, priv->suffix, basename + strlen(stem));
 }
 
 static void
@@ -303,349 +200,150 @@ pad_file_to_target_size(const gchar *filepath, gint target_size_kb)
 }
 
 static void
-op_finished(GPid pid, gint status, gpointer data)
+pad_result(gpointer owner, const char *out)
 {
-	NautilusImageResizer *resizer = NAUTILUS_IMAGE_RESIZER(data);
-	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(resizer);
+	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(owner);
 
-	NautilusFileInfo *file = NAUTILUS_FILE_INFO(priv->files->data);
-
-	if (status != 0)
-	{
-		/* resizing failed */
-		char *name = nautilus_file_info_get_name(file);
-		GtkWidget *msg_dialog = gtk_message_dialog_new(GTK_WINDOW(priv->progress_dialog),
-													   GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_ERROR,
-													   GTK_BUTTONS_NONE,
-													   "'%s' cannot be resized. Check whether you have permission to write to this folder.",
-													   name);
-		g_free(name);
-
-		gtk_dialog_add_button(GTK_DIALOG(msg_dialog), _("_Skip"), 1);
-		gtk_dialog_add_button(GTK_DIALOG(msg_dialog), _("_Cancel"), GTK_RESPONSE_CANCEL);
-		gtk_dialog_add_button(GTK_DIALOG(msg_dialog), _("_Retry"), 0);
-		gtk_dialog_set_default_response(GTK_DIALOG(msg_dialog), 0);
-
-		g_signal_connect(msg_dialog, "response", G_CALLBACK(retry_dialog_cb), data);
-		gtk_widget_show(msg_dialog);
-		return;
-	}
-	else
-	{
-		GFile *orig_location = nautilus_file_info_get_location(file);
-		GFile *new_location = nautilus_image_resizer_transform_filename(resizer, orig_location);
-
-		if (priv->use_target_size && priv->pad_target_size)
-		{
-			if (priv->scratch_filename != NULL)
-			{
-				pad_file_to_target_size(priv->scratch_filename, priv->target_size_kb);
-			}
-			else
-			{
-				char *new_filename = g_file_get_path(new_location);
-				pad_file_to_target_size(new_filename, priv->target_size_kb);
-				g_free(new_filename);
-			}
-		}
-
-		if (priv->scratch_filename != NULL)
-		{
-			/* The target-size tool (jpegoptim / convert -define extent)
-			 * writes iteratively and may touch its output file several
-			 * times while converging on a size. It was pointed at a
-			 * throwaway scratch path, not the path Nautilus is watching.
-			 * Now that the process has fully exited, do ONE clean atomic
-			 * rename from scratch onto the real visible path, so Nautilus's
-			 * file monitor only ever sees a single write on it — same as
-			 * the plain -resize path. */
-			GFile *scratch_location = g_file_new_for_path(priv->scratch_filename);
-			g_file_move(scratch_location, new_location, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
-			g_object_unref(scratch_location);
-
-			g_free(priv->scratch_filename);
-			priv->scratch_filename = NULL;
-		}
-
-		if (priv->suffix == NULL)
-		{
-			/* resize image in place — covers normal resize AND target-size
-			 * mode, since new_location now holds the final result and this
-			 * move step puts it back over the original. */
-			g_file_move(new_location, orig_location, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, NULL);
-
-			/* Belt-and-braces: explicitly tell Nautilus this file's info is
-			 * stale so it re-stats it, rather than relying solely on the
-			 * directory monitor picking up the rename. */
-			nautilus_file_info_invalidate_extension_info(file);
-		}
-
-		g_object_unref(orig_location);
-		g_object_unref(new_location);
-	}
-
-	priv->images_resized++;
-	priv->files = priv->files->next;
-
-	if (priv->files != NULL)
-	{
-		/* process next image */
-		run_op(resizer);
-	}
-	else
-	{
-		/* cancel/terminate operation */
-		gtk_window_destroy(GTK_WINDOW(priv->progress_dialog));
-	}
+	if (priv->use_target_size && priv->pad_target_size)
+		pad_file_to_target_size(out, priv->target_size_kb);
 }
-static void
-run_op(NautilusImageResizer *resizer)
+
+static GPtrArray *
+shell_command(const char *script)
 {
-	NautilusImageResizerPrivate *priv =
-		nautilus_image_resizer_get_instance_private(resizer);
+	GPtrArray *command = image_job_new_command("/bin/sh");
+	image_job_add(command, "-c");
+	image_job_add(command, script);
+	return command;
+}
 
-	g_return_if_fail(priv->files != NULL);
+static GPtrArray *
+jpeg_target_size_command(NautilusImageResizerPrivate *priv, const char *in, const char *out)
+{
+	g_autofree char *jpegoptim = g_find_program_in_path("jpegoptim");
+	GPtrArray *command;
 
-	NautilusFileInfo *file = NAUTILUS_FILE_INFO(priv->files->data);
-
-	GFile *orig_location = nautilus_file_info_get_location(file);
-	char *filename = g_file_get_path(orig_location);
-	GFile *new_location =
-		nautilus_image_resizer_transform_filename(resizer, orig_location);
-	char *new_filename = g_file_get_path(new_location);
-
-	g_object_unref(orig_location);
-	g_object_unref(new_location);
-
-	/* FIXME: check whether new_uri already exists and provide
-	 * "Replace All", "Skip", and "Replace" options.
-	 */
-
-	gchar *argv[6];
-	pid_t pid;
-	gboolean spawn_success = FALSE;
-
-	/* Clear out any leftover scratch path from a previous run on this
-	 * image (e.g. after a retry). */
-	g_clear_pointer(&priv->scratch_filename, g_free);
-
-	if (priv->use_target_size)
+	if (jpegoptim != NULL)
 	{
-		gchar *mime_type = nautilus_file_info_get_mime_type(file);
-		gchar *jpegoptim_path = g_find_program_in_path("jpegoptim");
-		gchar *pngquant_path = g_find_program_in_path("pngquant");
+		g_autofree char *in_q = g_shell_quote(in);
+		g_autofree char *out_q = g_shell_quote(out);
+		/* our KB are 1000 bytes, those of jpegoptim 1024 */
+		int kib = MAX(1, (int)((gint64)priv->target_size_kb * 1000 / 1024));
+		/* jpegoptim can end up slightly above the size it was given: aim a
+		 * bit lower each time, from the original, until the file fits */
+		g_autofree char *script = g_strdup_printf(
+			"for kib in %d %d %d %d; do "
+			"cat %s > %s || exit 1; "
+			"jpegoptim --size=${kib}k %s; "
+			"[ $(wc -c < %s) -le %" G_GINT64_FORMAT " ] && break; "
+			"done; true",
+			kib, MAX(1, kib * 97 / 100), MAX(1, kib * 93 / 100), MAX(1, kib * 88 / 100),
+			in_q, out_q, out_q, out_q, (gint64)priv->target_size_kb * 1000);
+		return shell_command(script);
+	}
 
-		gboolean jpegoptim_available = (jpegoptim_path != NULL);
-		gboolean pngquant_available = (pngquant_path != NULL);
-		g_free(jpegoptim_path);
-		g_free(pngquant_path);
+	command = image_job_new_command(image_job_convert_program());
+	image_job_add(command, in);
+	image_job_add(command, "-define");
+	g_ptr_array_add(command, g_strdup_printf("jpeg:extent=%dkb", priv->target_size_kb));
+	image_job_add(command, out);
+	return command;
+}
 
-		/* Both jpegoptim/pngquant and convert write their output to a
-		 * private scratch path instead; op_finished() does a single clean
-		 * atomic rename from scratch onto new_filename only after the
-		 * external process has fully exited. */
-		priv->scratch_filename = build_scratch_filename(new_filename);
+static GPtrArray *
+png_target_size_command(NautilusImageResizerPrivate *priv, const char *in, const char *out)
+{
+	g_autofree char *pngquant = g_find_program_in_path("pngquant");
+	gboolean pngquant_available = pngquant != NULL;
+	g_autofree char *filename_q = g_shell_quote(in);
+	g_autofree char *scratch_q = g_shell_quote(out);
+	g_autofree char *command = NULL;
+	GStatBuf st;
+	gint orig_size_kb = g_stat(in, &st) == 0 ? (gint)(st.st_size / 1000) : 0;
+	gint ratio = (gint)((gint64)priv->target_size_kb * 100 / MAX(orig_size_kb, 1));
 
-		if ((g_strcmp0(mime_type, "image/jpeg") == 0 || g_strcmp0(mime_type, "image/pjpeg") == 0) &&
-			jpegoptim_available)
+	if (pngquant_available)
+	{
+		if (ratio >= 100)
 		{
-			gchar *size_arg =
-				g_strdup_printf("--size=%dk", priv->target_size_kb);
-
-			gchar *filename_q = g_shell_quote(filename);
-			gchar *scratch_q = g_shell_quote(priv->scratch_filename);
-
-			gchar *command =
-				g_strdup_printf(
-					"cp %s %s && "
-					"(jpegoptim %s %s || true)",
-					filename_q,
-					scratch_q,
-					size_arg,
-					scratch_q);
-
-			argv[0] = "/bin/sh";
-			argv[1] = "-c";
-			argv[2] = command;
-			argv[3] = NULL;
-
-			spawn_success =
-				g_spawn_async(NULL,
-							  argv,
-							  NULL,
-							  G_SPAWN_DO_NOT_REAP_CHILD,
-							  NULL,
-							  NULL,
-							  &pid,
-							  NULL);
-
-			g_free(filename_q);
-			g_free(scratch_q);
-			g_free(command);
-			g_free(size_arg);
+			/* Target size is larger than original: minimal/lossless touch */
+			command = g_strdup_printf(
+				"pngquant --quality=85-100 --strip --force --output %s %s || cp %s %s",
+				scratch_q, filename_q, filename_q, scratch_q);
 		}
-		else if (g_strcmp0(mime_type, "image/jpeg") == 0 || g_strcmp0(mime_type, "image/pjpeg") == 0)
+		else if (ratio >= 65)
 		{
-			gchar *define_arg =
-				g_strdup_printf("jpeg:extent=%dkb", priv->target_size_kb);
-
-			argv[0] = "/usr/bin/convert";
-			argv[1] = filename;
-			argv[2] = "-define";
-			argv[3] = define_arg;
-			argv[4] = priv->scratch_filename;
-			argv[5] = NULL;
-
-			spawn_success =
-				g_spawn_async(NULL,
-							  argv,
-							  NULL,
-							  G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_SEARCH_PATH,
-							  NULL,
-							  NULL,
-							  &pid,
-							  NULL);
-
-			g_free(define_arg);
+			/* Light reduction: high quality palette quantization */
+			command = g_strdup_printf(
+				"pngquant --quality=60-90 --strip --force --output %s %s || cp %s %s",
+				scratch_q, filename_q, filename_q, scratch_q);
 		}
-		else if (g_strcmp0(mime_type, "image/png") == 0)
+		else if (ratio >= 30)
 		{
-			GStatBuf st;
-			goffset file_size_bytes = 0;
-			if (g_stat(filename, &st) == 0)
-			{
-				file_size_bytes = st.st_size;
-			}
-
-			gint orig_size_kb = (gint)(file_size_bytes / 1000);
-			if (orig_size_kb <= 0) orig_size_kb = 1;
-
-			gint ratio = (priv->target_size_kb * 100) / orig_size_kb;
-
-			gchar *filename_q = g_shell_quote(filename);
-			gchar *scratch_q = g_shell_quote(priv->scratch_filename);
-			gchar *command = NULL;
-
-			if (pngquant_available)
-			{
-				if (ratio >= 100)
-				{
-					/* Target size is larger than original: minimal/lossless touch */
-					command = g_strdup_printf(
-						"pngquant --quality=85-100 --strip --force --output %s %s || cp %s %s",
-						scratch_q, filename_q, filename_q, scratch_q);
-				}
-				else if (ratio >= 65)
-				{
-					/* Light reduction: high quality palette quantization */
-					command = g_strdup_printf(
-						"pngquant --quality=60-90 --strip --force --output %s %s || cp %s %s",
-						scratch_q, filename_q, filename_q, scratch_q);
-				}
-				else if (ratio >= 30)
-				{
-					/* Medium reduction: dynamic quality mapping */
-					gint max_q = CLAMP(ratio + 10, 30, 75);
-					gint min_q = CLAMP(max_q - 25, 15, 50);
-					command = g_strdup_printf(
-						"pngquant --quality=%d-%d --strip --force --output %s %s || cp %s %s",
-						min_q, max_q, scratch_q, filename_q, filename_q, scratch_q);
-				}
-				else
-				{
-					/* Heavy reduction: maximum palette quantization without modifying resolution */
-					command = g_strdup_printf(
-						"pngquant --quality=10-35 --strip --force --output %s %s || cp %s %s",
-						scratch_q, filename_q, filename_q, scratch_q);
-				}
-			}
-			else
-			{
-				/* Fallback when pngquant is not installed: 8-bit palette conversion (preserves resolution) */
-				command = g_strdup_printf(
-					"/usr/bin/convert %s -strip PNG8:%s || cp %s %s",
-					filename_q, scratch_q, filename_q, scratch_q);
-			}
-
-			argv[0] = "/bin/sh";
-			argv[1] = "-c";
-			argv[2] = command;
-			argv[3] = NULL;
-
-			spawn_success =
-				g_spawn_async(NULL,
-							  argv,
-							  NULL,
-							  G_SPAWN_DO_NOT_REAP_CHILD,
-							  NULL,
-							  NULL,
-							  &pid,
-							  NULL);
-
-			g_free(filename_q);
-			g_free(scratch_q);
-			g_free(command);
+			/* Medium reduction: dynamic quality mapping */
+			gint max_q = CLAMP(ratio + 10, 30, 75);
+			gint min_q = CLAMP(max_q - 25, 15, 50);
+			command = g_strdup_printf(
+				"pngquant --quality=%d-%d --strip --force --output %s %s || cp %s %s",
+				min_q, max_q, scratch_q, filename_q, filename_q, scratch_q);
 		}
 		else
 		{
-			g_clear_pointer(&priv->scratch_filename, g_free);
-			g_warning("Unsupported file type for target size: %s", mime_type);
-			spawn_success = FALSE;
+			/* Heavy reduction: maximum palette quantization without modifying resolution */
+			command = g_strdup_printf(
+				"pngquant --quality=10-35 --strip --force --output %s %s || cp %s %s",
+				scratch_q, filename_q, filename_q, scratch_q);
 		}
-
-		g_free(mime_type);
 	}
 	else
 	{
-		/* Existing resize behaviour */
-
-		argv[0] = "/usr/bin/convert";
-		argv[1] = filename;
-		argv[2] = "-resize";
-		argv[3] = priv->size;
-		argv[4] = new_filename;
-		argv[5] = NULL;
-
-		spawn_success =
-			g_spawn_async(NULL, argv, NULL, G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL, &pid, NULL);
+		/* Fallback when pngquant is not installed: 8-bit palette conversion (preserves resolution) */
+		command = g_strdup_printf(
+			"%s %s -strip PNG8:%s || cp %s %s",
+			image_job_convert_program(), filename_q, scratch_q, filename_q, scratch_q);
 	}
-
-	if (!spawn_success)
-	{
-		g_clear_pointer(&priv->scratch_filename, g_free);
-		g_free(filename);
-		g_free(new_filename);
-		g_warning("Failed to spawn command");
-		/* FIXME: We should probably call op_finished with an error */
-		return;
-	}
-
-	g_free(filename);
-	g_free(new_filename);
-
-	g_child_watch_add(pid, op_finished, resizer);
-
-	char *tmp;
-
-	gtk_progress_bar_set_fraction(
-		GTK_PROGRESS_BAR(priv->progress_bar),
-		(double)(priv->images_resized + 1) / priv->images_total);
-
-	tmp = g_strdup_printf(_("Resizing image: %d of %d"), priv->images_resized + 1, priv->images_total);
-
-	gtk_progress_bar_set_text(GTK_PROGRESS_BAR(priv->progress_bar), tmp);
-	g_free(tmp);
-
-	char *name = nautilus_file_info_get_name(file);
-
-	tmp = g_strdup_printf(_("<i>Resizing \"%s\"</i>"), name);
-
-	g_free(name);
-
-	gtk_label_set_markup(GTK_LABEL(priv->progress_label), tmp);
-
-	g_free(tmp);
+	return shell_command(command);
 }
+
+static GPtrArray *
+build_command(gpointer owner, GPtrArray *inputs, const char *out, GError **error)
+{
+	NautilusImageResizerPrivate *priv = nautilus_image_resizer_get_instance_private(owner);
+	NautilusFileInfo *file = g_ptr_array_index(inputs, 0);
+	g_autofree char *in = image_job_path(file);
+	GPtrArray *command;
+
+	if (priv->use_target_size)
+	{
+		g_autofree char *mime_type = nautilus_file_info_get_mime_type(file);
+
+		if (g_strcmp0(mime_type, "image/jpeg") == 0 || g_strcmp0(mime_type, "image/pjpeg") == 0)
+			return jpeg_target_size_command(priv, in, out);
+		if (g_strcmp0(mime_type, "image/png") == 0)
+			return png_target_size_command(priv, in, out);
+
+		g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+							_("A target file size is only possible for JPEG and PNG images."));
+		return NULL;
+	}
+
+	command = image_job_new_command(image_job_convert_program());
+	image_job_add_input(command, file, out);
+	image_job_add(command, "-resize");
+	image_job_add(command, priv->size);
+	image_job_add_output(command, out);
+	return command;
+}
+
+static const ImageJobType resize_job = {
+	.title = N_("Resizing…"),
+	.progress_format = N_("Resizing image: %d of %d"),
+	.label_format = N_("<i>Resizing \"%s\"</i>"),
+	.error_format = N_("'%s' cannot be resized. Check whether you have permission to write to this folder."),
+	.output_name = output_name,
+	.command = build_command,
+	.finish = pad_result,
+};
 
 static void
 nautilus_image_resizer_response_cb(GtkDialog *dialog, gint response_id, gpointer user_data)
@@ -730,11 +428,13 @@ nautilus_image_resizer_response_cb(GtkDialog *dialog, gint response_id, gpointer
 			priv->use_target_size = TRUE;
 		}
 
-		gtk_widget_show(priv->progress_dialog);
-		run_op(resizer);
+		image_job_start(&resize_job, priv->files,
+						priv->suffix == NULL ? IMAGE_JOB_REPLACE : IMAGE_JOB_NEW_FILE,
+						NULL, g_object_ref(G_OBJECT(resizer)));
 	}
 
 	gtk_window_destroy(GTK_WINDOW(dialog));
+	g_object_unref(resizer);
 }
 
 static void
@@ -746,7 +446,6 @@ nautilus_image_resizer_init(NautilusImageResizer *resizer)
 	gchar *path;
 	guint result;
 	GError *err = NULL;
-	GtkWidget *progress_box;
 
 	/* Let's create our gtkbuilder and load the xml file */
 	ui = gtk_builder_new();
@@ -779,12 +478,6 @@ nautilus_image_resizer_init(NautilusImageResizer *resizer)
 	priv->name_entry = GTK_ENTRY(gtk_builder_get_object(ui, "name_entry"));
 	priv->inplace_radiobutton = GTK_CHECK_BUTTON(gtk_builder_get_object(ui, "inplace_radiobutton"));
 
-	priv->progress_dialog = gtk_window_new();
-	gtk_window_set_title(GTK_WINDOW(priv->progress_dialog), _("Resizing…"));
-	progress_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-	gtk_window_set_child(GTK_WINDOW(priv->progress_dialog), progress_box);
-	priv->progress_label = gtk_label_new("");
-	priv->progress_bar = gtk_progress_bar_new();
 	priv->target_size_radiobutton =
 		GTK_CHECK_BUTTON(gtk_builder_get_object(ui, "target_size_radiobutton"));
 
@@ -824,16 +517,14 @@ nautilus_image_resizer_init(NautilusImageResizer *resizer)
 						   priv->name_entry, "sensitive",
 						   G_BINDING_SYNC_CREATE);
 
-	gtk_box_append(GTK_BOX(progress_box), priv->progress_bar);
-	gtk_box_append(GTK_BOX(progress_box), priv->progress_label);
 	priv->target_size_kb = 50;
 	priv->use_target_size = FALSE;
 	priv->pad_target_size = FALSE;
-	priv->scratch_filename = NULL;
 	/* Connect signal */
 	g_signal_connect(G_OBJECT(priv->resize_dialog), "response",
 					 (GCallback)nautilus_image_resizer_response_cb,
 					 resizer);
+	g_object_unref(ui);
 }
 
 NautilusImageResizer *
