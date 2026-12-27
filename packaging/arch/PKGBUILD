@@ -1,0 +1,36 @@
+# Maintainer: Ameen Sha Cheerangan <https://github.com/Ameen-Sha-Cheerangan>
+
+pkgname=nautilus-image-converter-gnome43plus
+pkgver=0.6.0
+pkgrel=1
+pkgdesc='Resize, crop, rotate and convert images from the GNOME Files (Nautilus) right-click menu'
+arch=(x86_64)
+url='https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus'
+license=(GPL-2.0-or-later)
+depends=(
+  glib2
+  glibc
+  gtk4
+  imagemagick
+  libnautilus-extension
+  nautilus
+)
+makedepends=(meson)
+optdepends=(
+  'libheif: AVIF support'
+  'libwebp: WebP support'
+)
+# Installs the same files as the official package of the original extension
+provides=("nautilus-image-converter=$pkgver")
+conflicts=(nautilus-image-converter)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz")
+sha256sums=('46772f82e43bb81e2ce75392e7dcbf9895a16e3b5fdce49df791fa1dab29730e')
+
+build() {
+  arch-meson "$pkgname-$pkgver" build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}

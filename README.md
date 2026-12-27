@@ -91,6 +91,21 @@ sudo ninja install -C build
 nautilus -q
 ```
 
+### Arch Linux
+
+This builds a normal package of the main version, using the [`PKGBUILD`](packaging/arch/PKGBUILD) in this repository. It isn't in the AUR yet.
+
+```bash
+sudo pacman -S --needed base-devel
+mkdir nautilus-image-converter-arch
+cd nautilus-image-converter-arch
+curl -O https://raw.githubusercontent.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus/main/packaging/arch/PKGBUILD
+makepkg -si
+nautilus -q
+```
+
+It replaces the official `nautilus-image-converter` package if you have it; `pacman` asks you first. To update later, download the new `PKGBUILD` and run `makepkg -si` again.
+
 ### Classic version
 
 Install the dependencies from step 1 above, plus the tools Classic uses for target file sizes, then:
@@ -112,6 +127,12 @@ Go to the folder where you built the project (`nautilus-image-converter-classic`
 ```bash
 cd nautilus-image-converter-gnome43plus
 sudo ninja uninstall -C build
+```
+
+On Arch Linux, if you installed it with `makepkg`:
+
+```bash
+sudo pacman -R nautilus-image-converter-gnome43plus
 ```
 
 ## 🕰️ Older GNOME Versions (GNOME < 43)
