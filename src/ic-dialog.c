@@ -17,8 +17,11 @@
 #include "ic-settings.h"
 #include "ic-crop-view.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <string.h>
+#include <unistd.h>
 #include <glib/gi18n-lib.h>
 #include <glib/gstdio.h>
 #include <gtk/gtk.h>
@@ -111,6 +114,9 @@ typedef struct {
 	char        *proc_tmp;
 	char        *proc_final;
 	char        *proc_trash;
+	gboolean     proc_overwrite; /* proc_final is the original, to be replaced */
+	GPtrArray   *kept;           /* originals that could not be moved to the trash */
+	char        *kept_reason;
 	GtkWidget   *progress_window;
 	GtkWidget   *progress_bar;
 	GtkWidget   *progress_label;
@@ -181,6 +187,8 @@ dialog_clear (IcDialog *d)
 	g_free (d->proc_tmp);
 	g_free (d->proc_final);
 	g_free (d->proc_trash);
+	g_clear_pointer (&d->kept, g_ptr_array_unref);
+	g_free (d->kept_reason);
 }
 
 static IcDialog *
@@ -1308,9 +1316,34 @@ zoom_cb (GtkToggleButton *t, IcDialog *d)
 /* Processing                                                           */
 /* ------------------------------------------------------------------ */
 
+static void show_error (IcDialog *d, const char *primary, const char *secondary, gboolean batch);
+
+#define MAX_KEPT_NAMES 10
+
+/* Lists the originals that are still there because trashing them failed. */
+static void
+show_kept_originals (IcDialog *d)
+{
+	g_autoptr (GPtrArray) kept = g_steal_pointer (&d->kept);
+	g_autoptr (GString) text = g_string_new (d->kept_reason);
+
+	g_string_append_c (text, '\n');
+	for (guint i = 0; i < kept->len && i < MAX_KEPT_NAMES; i++)
+		g_string_append_printf (text, "\n%s", (const char *) g_ptr_array_index (kept, i));
+	if (kept->len > MAX_KEPT_NAMES)
+		g_string_append (text, "\n…");
+
+	show_error (d, _("The converted images were saved, but these originals could not be moved to the trash, so they were kept."),
+	            text->str, FALSE);
+}
+
 static void
 finish_processing (IcDialog *d)
 {
+	if (d->kept) {
+		show_kept_originals (d);  /* its Close button calls us again */
+		return;
+	}
 	d->processing = FALSE;
 	dialog_close (d);
 }
@@ -1347,7 +1380,7 @@ show_error (IcDialog *d, const char *primary, const char *secondary, gboolean ba
 		{ N_("_Cancel"), CHOICE_CANCEL }, { N_("_Skip"), CHOICE_SKIP }, { N_("_Retry"), CHOICE_RETRY },
 	};
 
-	gtk_window_set_title (GTK_WINDOW (win), _("Conversion failed"));
+	gtk_window_set_title (GTK_WINDOW (win), _("Resize/convert image"));
 	gtk_window_set_modal (GTK_WINDOW (win), TRUE);
 	gtk_window_set_resizable (GTK_WINDOW (win), FALSE);
 	gtk_window_set_deletable (GTK_WINDOW (win), FALSE);
@@ -1456,6 +1489,87 @@ strip_extension (const char *basename)
 	return g_strndup (basename, dot - basename);
 }
 
+/* Creates an empty file with a unique name in `dir` for ImageMagick to write to.
+ * The name never contains the user's file name, which could hold characters
+ * that ImageMagick treats specially (such as "%03d"). */
+static char *
+make_temp_file (const char *dir, const char *ext, GError **error)
+{
+	g_autofree char *base = g_strdup_printf (".converting-XXXXXX.%s", ext);
+	char *path = g_build_filename (dir, base, NULL);
+	int fd = g_mkstemp_full (path, O_RDWR, 0666);
+
+	if (fd < 0) {
+		int saved_errno = errno;
+		g_set_error_literal (error, G_IO_ERROR, g_io_error_from_errno (saved_errno),
+		                     g_strerror (saved_errno));
+		g_free (path);
+		return NULL;
+	}
+	close (fd);
+	return path;
+}
+
+/* Gives the finished temporary file its final name. Only the original itself
+ * may be overwritten (proc_overwrite); if any other file has the name already,
+ * tries "photo (1).webp", "photo (2).webp"… */
+static gboolean
+save_result (IcDialog *d, GError **error)
+{
+	g_autoptr (GFile) tmp = g_file_new_for_path (d->proc_tmp);
+	g_autofree char *dir = g_path_get_dirname (d->proc_final);
+	g_autofree char *base = g_path_get_basename (d->proc_final);
+	g_autofree char *stem = strip_extension (base);
+	const char *dot_ext = base + strlen (stem);
+	GStatBuf st;
+
+	/* never put an empty file in place of an image */
+	if (g_stat (d->proc_tmp, &st) != 0 || st.st_size == 0) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+		                     _("ImageMagick did not produce an image."));
+		return FALSE;
+	}
+
+	if (d->proc_overwrite) {
+		g_autoptr (GFile) final = g_file_new_for_path (d->proc_final);
+		return g_file_move (tmp, final, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, error);
+	}
+
+	for (guint n = 0; ; n++) {
+		g_autofree char *name = n == 0 ? g_strdup (base)
+		                               : g_strdup_printf ("%s (%u)%s", stem, n, dot_ext);
+		g_autofree char *path = g_build_filename (dir, name, NULL);
+		g_autoptr (GFile) final = g_file_new_for_path (path);
+		g_autoptr (GError) move_error = NULL;
+
+		/* without G_FILE_COPY_OVERWRITE, this fails if the name is taken */
+		if (g_file_move (tmp, final, G_FILE_COPY_NONE, NULL, NULL, NULL, &move_error))
+			return TRUE;
+		if (!g_error_matches (move_error, G_IO_ERROR, G_IO_ERROR_EXISTS)) {
+			g_propagate_error (error, g_steal_pointer (&move_error));
+			return FALSE;
+		}
+	}
+}
+
+/* Moves the original to the trash. If that is not possible, it stays where
+ * it is and is listed when the batch ends: it is never deleted. */
+static void
+trash_original (IcDialog *d)
+{
+	g_autoptr (GFile) orig = g_file_new_for_path (d->proc_trash);
+	g_autoptr (GError) error = NULL;
+
+	if (g_file_trash (orig, NULL, &error))
+		return;
+
+	if (d->kept == NULL)
+		d->kept = g_ptr_array_new_with_free_func (g_free);
+	g_ptr_array_add (d->kept, g_path_get_basename (d->proc_trash));
+	g_free (d->kept_reason);
+	d->kept_reason = g_strdup (error->message);
+}
+
 typedef struct {
 	IcDialog *d;
 	char     *label;
@@ -1484,20 +1598,15 @@ proc_done (GObject *source, GAsyncResult *res, gpointer data)
 			            d->proc_index != G_MAXUINT);
 		}
 	} else {
-		g_autoptr (GFile) tmp = g_file_new_for_path (d->proc_tmp);
-		g_autoptr (GFile) final = g_file_new_for_path (d->proc_final);
 		g_autoptr (GError) move_error = NULL;
 
-		if (!g_file_move (tmp, final, G_FILE_COPY_OVERWRITE, NULL, NULL, NULL, &move_error)) {
+		if (!save_result (d, &move_error)) {
 			g_autofree char *primary = g_strdup_printf (_("“%s” could not be saved."), job->label);
 			g_unlink (d->proc_tmp);
 			show_error (d, primary, move_error->message, d->proc_index != G_MAXUINT);
 		} else {
-			if (d->proc_trash) {
-				g_autoptr (GFile) orig = g_file_new_for_path (d->proc_trash);
-				if (!g_file_trash (orig, NULL, NULL))
-					g_file_delete (orig, NULL, NULL);
-			}
+			if (d->proc_trash)
+				trash_original (d);
 			if (d->proc_index == G_MAXUINT) {
 				finish_processing (d);  /* combined PDF */
 			} else {
@@ -1524,6 +1633,7 @@ start_job (IcDialog *d, GPtrArray *argv, const char *label)
 	g_clear_object (&d->proc);
 	d->proc = spawn (argv, &error);
 	if (d->proc == NULL) {
+		g_unlink (d->proc_tmp);
 		show_error (d, _("ImageMagick could not be started."), error->message, FALSE);
 		return;
 	}
@@ -1540,8 +1650,9 @@ process_next (IcDialog *d)
 	IcImage *im;
 	int w = 0, h = 0;
 	g_autofree char *dir = NULL, *base = NULL, *stem = NULL, *ext = NULL;
-	g_autofree char *final_base = NULL, *tmp_base = NULL, *text = NULL;
+	g_autofree char *final_base = NULL, *text = NULL;
 	g_autoptr (GPtrArray) argv = NULL;
+	g_autoptr (GError) error = NULL;
 	gboolean same_file;
 
 	if (d->proc_index >= d->images->len) {
@@ -1582,8 +1693,13 @@ process_next (IcDialog *d)
 	g_free (d->proc_tmp);
 	g_clear_pointer (&d->proc_trash, g_free);
 	d->proc_final = g_build_filename (dir, final_base, NULL);
-	tmp_base = g_strdup_printf (".%s.converting.%s", stem, ext);
-	d->proc_tmp = g_build_filename (dir, tmp_base, NULL);
+	d->proc_overwrite = same_file;
+	d->proc_tmp = make_temp_file (dir, ext, &error);
+	if (d->proc_tmp == NULL) {
+		g_autofree char *primary = g_strdup_printf (_("“%s” could not be saved."), base);
+		show_error (d, primary, error->message, TRUE);
+		return;
+	}
 	if (d->s.output == IC_OUTPUT_REPLACE && !same_file)
 		d->proc_trash = g_strdup (im->path);
 
@@ -1603,12 +1719,17 @@ process_combined (IcDialog *d)
 	g_autofree char *b2 = g_path_get_basename (last->path);
 	g_autofree char *s1 = strip_extension (b1), *s2 = strip_extension (b2);
 	g_autofree char *final_base = g_strdup_printf ("%s_to_%s.pdf", s1, s2);
-	g_autofree char *tmp_base = g_strdup_printf (".%s.converting.pdf", final_base);
 	g_autoptr (GPtrArray) argv = new_argv ();
+	g_autoptr (GError) error = NULL;
 
 	d->proc_index = G_MAXUINT;  /* marks the combined job */
 	d->proc_final = g_build_filename (dir, final_base, NULL);
-	d->proc_tmp = g_build_filename (dir, tmp_base, NULL);
+	d->proc_tmp = make_temp_file (dir, "pdf", &error);
+	if (d->proc_tmp == NULL) {
+		g_autofree char *primary = g_strdup_printf (_("“%s” could not be saved."), final_base);
+		show_error (d, primary, error->message, FALSE);
+		return;
+	}
 
 	gtk_label_set_text (GTK_LABEL (d->progress_label), final_base);
 	gtk_progress_bar_set_text (GTK_PROGRESS_BAR (d->progress_bar), _("Combining images into a PDF…"));
