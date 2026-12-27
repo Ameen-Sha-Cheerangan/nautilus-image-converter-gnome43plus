@@ -18,6 +18,8 @@ Right-click one or more images and choose **Resize/convert image…**. A single 
 
 With several images selected, you can browse through them in the preview; the crop and rotation apply to all of them (the crop is relative to each image's size).
 
+<img src="images/cropresize.png" alt="Crop and rotate view, with the resize and format settings" width="49%"> <img src="images/preview.png" alt="Preview of the result, showing its size compared with the original" width="49%">
+
 ## 📥 Installation
 
 To build and install the extension from source, run the following commands:
