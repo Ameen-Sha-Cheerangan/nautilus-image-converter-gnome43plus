@@ -109,7 +109,8 @@ const char *ic_magick_convert       (void);  /* "magick" or "convert" */
 
 /* Appends the ImageMagick arguments that turn `in_path` into `out_path`.
  * src_w/src_h are the dimensions after EXIF orientation (only needed when
- * cropping). If `first_frame` is set, only the first frame is read. */
+ * cropping). All frames of an animation (GIF, WebP) and all pages of a TIFF are
+ * kept if the output format can hold them, unless `first_frame` is set. */
 void        ic_build_ops            (GPtrArray *argv,
                                      const IcSettings *s,
                                      const IcEdit *e,

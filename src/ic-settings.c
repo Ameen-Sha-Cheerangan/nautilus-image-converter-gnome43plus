@@ -409,6 +409,41 @@ ic_magick_convert (void)
 	return have_magick7 () ? "magick" : "convert";
 }
 
+static gboolean
+is_animation_ext (const char *ext)
+{
+	return g_strcmp0 (ext, "gif") == 0 || g_strcmp0 (ext, "webp") == 0;
+}
+
+static gboolean
+is_tiff_ext (const char *ext)
+{
+	return g_strcmp0 (ext, "tif") == 0 || g_strcmp0 (ext, "tiff") == 0;
+}
+
+/* Can a file of this type hold several images (frames, pages, layers…)? */
+static gboolean
+can_hold_many (const char *ext)
+{
+	return is_animation_ext (ext) || is_tiff_ext (ext) ||
+	       g_strcmp0 (ext, "ico") == 0 || g_strcmp0 (ext, "avif") == 0 ||
+	       g_strcmp0 (ext, "heic") == 0 || g_strcmp0 (ext, "heif") == 0 ||
+	       g_strcmp0 (ext, "psd") == 0;
+}
+
+/* Should every frame or page be converted, rather than just the first? */
+static gboolean
+keeps_all_frames (const char *in_ext, const char *out_ext)
+{
+	if (is_animation_ext (in_ext))
+		return is_animation_ext (out_ext);
+	if (is_tiff_ext (in_ext))
+		return is_tiff_ext (out_ext) || g_strcmp0 (out_ext, "pdf") == 0;
+	if (g_strcmp0 (in_ext, "ico") == 0)
+		return FALSE;
+	return g_strcmp0 (in_ext, out_ext) == 0;
+}
+
 void
 ic_build_ops (GPtrArray *argv,
               const IcSettings *s,
@@ -420,8 +455,8 @@ ic_build_ops (GPtrArray *argv,
 {
 	g_autofree char *in_ext = ic_path_extension (in_path);
 	g_autofree char *out_lower = g_ascii_strdown (out_ext, -1);
-	gboolean animated = !first_frame && g_strcmp0 (in_ext, "gif") == 0 &&
-	                    g_strcmp0 (out_lower, "gif") == 0;
+	gboolean all_frames = !first_frame && keeps_all_frames (in_ext, out_lower);
+	gboolean animated = all_frames && is_animation_ext (in_ext);
 	double angle = ic_edit_total_angle (e);
 	IcEdit local;
 
@@ -431,14 +466,15 @@ ic_build_ops (GPtrArray *argv,
 		e = &local;
 	}
 
-	if (first_frame || (!animated && (g_strcmp0 (in_ext, "gif") == 0 ||
-	                                  g_strcmp0 (in_ext, "tif") == 0 ||
-	                                  g_strcmp0 (in_ext, "tiff") == 0 ||
-	                                  g_strcmp0 (in_ext, "ico") == 0)))
+	/* "[0]" selects the first image. Only add it where it is needed: with it,
+	 * ImageMagick reads "a%03d.jpg" as a pattern and looks for a000.jpg. */
+	if (!all_frames && can_hold_many (in_ext))
 		g_ptr_array_add (argv, g_strconcat (in_path, "[0]", NULL));
 	else
 		g_ptr_array_add (argv, g_strdup (in_path));
 
+	/* animations may store only what changes between frames: rebuild full
+	 * frames, so that each one can be resized, cropped and rotated */
 	if (animated)
 		g_ptr_array_add (argv, g_strdup ("-coalesce"));
 
@@ -529,7 +565,8 @@ ic_build_ops (GPtrArray *argv,
 			g_ptr_array_add (argv, g_strdup_printf ("jpeg:extent=%dkb", s->target_kb));
 	}
 
-	if (animated) {
+	/* the reverse of -coalesce, to make the file smaller; WebP does its own */
+	if (animated && g_strcmp0 (out_lower, "gif") == 0) {
 		g_ptr_array_add (argv, g_strdup ("-layers"));
 		g_ptr_array_add (argv, g_strdup ("optimize"));
 	}

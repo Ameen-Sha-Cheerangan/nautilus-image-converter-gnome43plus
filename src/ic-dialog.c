@@ -1741,7 +1741,7 @@ process_combined (IcDialog *d)
 		if (ic_edit_has_crop (&d->e))
 			image_dimensions (im, &w, &h);
 		g_ptr_array_add (argv, g_strdup ("("));
-		ic_build_ops (argv, &d->s, &d->e, im->path, w, h, "pdf", TRUE);
+		ic_build_ops (argv, &d->s, &d->e, im->path, w, h, "pdf", FALSE);
 		g_ptr_array_add (argv, g_strdup (")"));
 	}
 	g_ptr_array_add (argv, g_strdup (d->proc_tmp));
