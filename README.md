@@ -130,7 +130,7 @@ If you found this extension helpful, please consider giving this repository a st
 
 
 
-## ☕ Support the developer
+## ☕ Support the maintainer
 
 If this tool helped you, consider supporting its development!
 
