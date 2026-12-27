@@ -4,27 +4,21 @@ The **Nautilus-Image-Converter** extension allows you to resize, rotate, and con
 
 This repository is an enhanced fork of the original extension, featuring new improvements to make image manipulation even easier for modern workflows.
 
-## ✨ New in this Fork
+## ✨ Features
 
-* **🔄 Convert Image Format:** Convert images between **WebP, PNG, JPEG, AVIF, GIF, and PDF** formats with a single right-click. Optionally append a suffix to the new filename or delete the original after conversion.
-* **📄 Combine to PDF:** Easily select multiple images and combine them into a single, smartly-named PDF document (`image1_to_image3.pdf`).
-* **📦 Target File Size Compression/Upscaling:** Adjust images to match a specific target file size (e.g., 500KB, 2MB). Compresses larger files down by adjusting quality only (resolution is never downscaled), and optionally pads smaller files up with dummy bytes to hit the exact target — perfect for web uploads, email attachments, or portals with strict size limits. Uses `jpegoptim` for JPEG and `pngquant` for PNG when available, with ImageMagick as a fallback.
-* **📏 SI-Aligned Size Units:** Target size units use decimal base-1000 (KB/MB), matching GNOME/Nautilus file size display conventions.
-* **🎨 Modern GTK4 Widgets:** All dropdowns upgraded from legacy `GtkComboBoxText` to native `GtkDropDown`, fixing focus-stealing issues and aligning with modern GTK4 design.
+Right-click one or more images and choose **Resize/convert image…**. A single window lets you:
 
-## Core Features (from Original Project)
+* **🗂️ Use profiles:** start with *Keep original*, which changes only what you ask for, pick another ready-made profile — *Web* (WebP, fit in 1280×960), *Email*, *Social media*, *Thumbnail*, *Under 1 MB*, *Lossless PNG* — or tweak the settings and save them back to the profile, or as a new one. Profiles are stored in `~/.config/nautilus-image-converter/profiles.ini`.
+* **📏 Resize:** keep the original size, scale by a percentage, fit within a box (optionally never enlarging), or get an exact size (the edges are trimmed, so the image is never stretched).
+* **🔄 Convert & compress:** keep the format or convert to **JPEG, PNG, WebP, AVIF, GIF or PDF**, set the quality, strip metadata, and optionally cap the file size (JPEG and WebP). Animations are kept between GIF and WebP.
+* **✂️ Crop & rotate visually:** drag a crop rectangle (free or locked to a ratio), rotate by 90°, flip, and straighten with a slider. Straightening automatically crops away the empty corners.
+* **👁️ Live preview:** see the actual result — dimensions, file size and the change compared with the original — before converting anything. Switch to *Actual size* to inspect compression artefacts.
+* **📄 Combine to PDF:** select several images and combine them into a single PDF (`image1_to_image3.pdf`). All pages of a TIFF are included.
+* **💾 Output:** write a new file with a suffix (e.g. `photo-web.webp`), or replace the original. When the format changes, the original is moved to the trash. Other files are never overwritten: if a name is taken, the result is saved as `photo (1).webp`.
 
-All the original features of the `nautilus-image-converter` are fully intact:
+With several images selected, you can browse through them in the preview; the crop and rotation apply to all of them (the crop is relative to each image's size).
 
-* **Resize by Scale:** Scale images by a percentage (e.g., 50%).
-* **Resize by Custom Size:** Set a specific pixel width and height.
-* **Rotate Images:** Rotate 90°, 180°, or by a custom angle.
-* **In-Place or New File:** Choose to overwrite your original images or create new copies (e.g., `image.resized.jpg`).
-
-<img src="images/SS3.png" width="29%"> <img src="images/SS1.png" width="69%">
-<br/>
-<img src="images/SS2.png" width="49%"> <img src="images/SS4.png" width="49%">
-
+<img src="images/cropresize.png" alt="Crop and rotate view, with the resize and format settings" width="49%"> <img src="images/preview.png" alt="Preview of the result, showing its size compared with the original" width="49%">
 
 ## 📥 Installation
 
@@ -32,7 +26,7 @@ To build and install the extension from source, run the following commands:
 
 ```bash
 # 1. Install dependencies (Ubuntu/Debian example)
-sudo apt install libgtk-4-dev libnautilus-extension4 libnautilus-extension-dev gettext jpegoptim meson ninja-build imagemagick pngquant
+sudo apt install libgtk-4-dev libnautilus-extension4 libnautilus-extension-dev gettext meson ninja-build imagemagick
 
 # 2. Clone this repository
 git clone https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git
@@ -59,6 +53,16 @@ Navigate to your project directory (`nautilus-image-converter`) where you built 
 cd nautilus-image-converter
 sudo ninja uninstall -C build
 ```
+
+## 🗃️ Classic Version
+
+Version 0.6.0 replaced the separate resize, rotate and convert dialogs with a single window. If you prefer the old dialogs (0.5.0), they are kept in the `classic` branch:
+
+```bash
+git clone -b classic https://github.com/Ameen-Sha-Cheerangan/nautilus-image-converter-gnome43plus.git
+```
+
+Then build and install as above. Only one version can be installed at a time. The classic version no longer gets updates, and **it can overwrite existing files** that have the same name as a result.
 
 ## 🕰️ Older GNOME Versions (GNOME < 43)
 
@@ -105,5 +109,7 @@ You can support directly via any UPI app (GPay, PhonePe, Paytm) using the QR cod
 > * **Manual Scan:** Take a screenshot of the QR code above and upload it directly inside your UPI app (GPay, PhonePe, Paytm, etc.).
 
 ## 📜 Credits & Acknowledgments
+
+The unified "Resize/convert image" window was created by [Séverin Lemaignan](https://github.com/severin-lemaignan).
 
 This project is a fork of [Corey Berla's repository](https://gitlab.gnome.org/coreyberla/nautilus-image-converter), which ported the original extension created by **Jürg Billeter** ([GNOME Archive](https://gitlab.gnome.org/Archive/nautilus-image-converter)) to GTK4 and Meson.

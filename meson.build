@@ -1,6 +1,6 @@
 project('nautilus-image-converter',
   'c',
-  version: '0.5.0',
+  version: '0.6.0',
   meson_version: '>= 0.49',
 )
 
@@ -33,6 +33,5 @@ config_file = configure_file(
 
 include_dir = include_directories('.')
 
-subdir('data')
 subdir('po')
 subdir('src')
